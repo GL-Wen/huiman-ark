@@ -33,12 +33,13 @@ export interface ImageProviderConfig {
 }
 export type ImageProviderConfigs = Record<Exclude<ImageProvider, 'default'>, ImageProviderConfig>;
 
+// Blank baseUrl/model means "use the preset", so preset updates reach every user instead of being frozen in storage.
 export const createTextProviderConfigs = (): TextProviderConfigs => Object.fromEntries(
-  Object.entries(TEXT_PROVIDER_PRESETS).map(([provider, config]) => [provider, { ...config, apiKey: '', workspaceId: '' }]),
+  Object.keys(TEXT_PROVIDER_PRESETS).map((provider) => [provider, { baseUrl: '', model: '', apiKey: '', workspaceId: '' }]),
 ) as TextProviderConfigs;
 
 export const createImageProviderConfigs = (): ImageProviderConfigs => Object.fromEntries(
-  Object.entries(IMAGE_PROVIDER_PRESETS).map(([provider, config]) => [provider, { ...config, apiKey: '' }]),
+  Object.keys(IMAGE_PROVIDER_PRESETS).map((provider) => [provider, { baseUrl: '', model: '', apiKey: '' }]),
 ) as ImageProviderConfigs;
 
 export const getTextApiConfig = (state: {
@@ -69,32 +70,26 @@ export const getTextApiConfig = (state: {
 export const getImageApiConfig = (state: {
   imageProvider: ImageProvider;
   imageProviderConfigs: ImageProviderConfigs;
-  textProviderConfigs: TextProviderConfigs;
-  apiBaseUrl: string;
+  imageApiBaseUrl: string;
   imageModel: string;
-  apiKey: string;
+  imageApiKey: string;
   hasDefaultApiKey: boolean;
-}, apiKey = state.apiKey) => {
+}) => {
   if (state.imageProvider === 'default') {
+    const apiKey = state.imageApiKey.trim();
     return {
-      baseUrl: state.apiBaseUrl.trim(),
+      baseUrl: state.imageApiBaseUrl.trim(),
       model: state.imageModel.trim(),
-      apiKey: apiKey.trim(),
-      hasApiKey: Boolean(apiKey.trim() || state.hasDefaultApiKey),
+      apiKey,
+      hasApiKey: Boolean(apiKey || state.hasDefaultApiKey),
     };
   }
   const config = state.imageProviderConfigs[state.imageProvider];
   const preset = IMAGE_PROVIDER_PRESETS[state.imageProvider];
-  const sharedVendorKey = state.imageProvider.startsWith('volcengine')
-    ? state.textProviderConfigs.volcengine.apiKey.trim()
-    : state.imageProvider.startsWith('aliyun')
-      ? state.textProviderConfigs.aliyun.apiKey.trim()
-      : '';
-  const resolvedKey = config.apiKey.trim() || sharedVendorKey;
   return {
     baseUrl: config.baseUrl.trim() || preset.baseUrl,
     model: config.model.trim() || preset.model,
-    apiKey: resolvedKey,
-    hasApiKey: Boolean(resolvedKey),
+    apiKey: config.apiKey.trim(),
+    hasApiKey: Boolean(config.apiKey.trim()),
   };
 };

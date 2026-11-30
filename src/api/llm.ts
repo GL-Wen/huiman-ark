@@ -257,53 +257,64 @@ export const parseSegmentFields = (raw: string) => {
 };
 
 const DIALOGUE_QUOTE_PATTERNS: RegExp[] = [
-  /"([^"]+)"/gu,
-  /\u201C([^\u201D]+)\u201D/gu,
-  /『([^』]+)』/gu,
-  /「([^」]+)」/gu,
-  /'([^']+)'/gu,
+  /"([^"\n]+)"/gu,
+  /“([^”\n]+)”/gu,
+  /『([^』\n]+)』/gu,
+  /「([^」\n]+)」/gu,
+  // ASCII single quotes only count when they are not apostrophes inside words (can't, Kai's).
+  /(?<![\p{L}\p{N}])'([^'\n]+)'(?![\p{L}\p{N}])/gu,
 ];
+const PANEL_LINE_PATTERN = /^\s*[-*•]?\s*(?:第\s*\d+\s*格|Panel\s*\d+|コマ\s*\d+|\d+\s*コマ目)/i;
 
 const normalizeDialogue = (s: string): string =>
   s.trim().normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 
+// Outermost, non-overlapping quoted spans, so removing one never shifts or cuts another.
 const extractAllDialogues = (line: string): { match: string; fullMatch: string; index: number }[] => {
-  const results: { match: string; fullMatch: string; index: number }[] = [];
-  const seenLocal = new Set<string>();
+  const candidates: { match: string; fullMatch: string; index: number }[] = [];
   for (const regex of DIALOGUE_QUOTE_PATTERNS) {
     for (const m of line.matchAll(regex)) {
-      if (!m[1]) continue;
-      const localKey = `${m.index}:${m[0]}`;
-      if (seenLocal.has(localKey)) continue;
-      seenLocal.add(localKey);
-      results.push({ match: m[1], fullMatch: m[0], index: m.index ?? 0 });
+      if (m[1]?.trim()) candidates.push({ match: m[1], fullMatch: m[0], index: m.index ?? 0 });
     }
   }
-  results.sort((a, b) => b.index - a.index);
-  return results;
+  candidates.sort((a, b) => a.index - b.index || b.fullMatch.length - a.fullMatch.length);
+  const kept: typeof candidates = [];
+  let coveredUntil = -1;
+  for (const candidate of candidates) {
+    if (candidate.index < coveredUntil) continue;
+    kept.push(candidate);
+    coveredUntil = candidate.index + candidate.fullMatch.length;
+  }
+  return kept;
 };
 
+// Each line of dialogue should appear once, inside its panel. Panel lines claim dialogue first, so a
+// copy repeated in the scene description is the one removed.
 const deduplicateDialogues = (text: string): string => {
   const lines = text.split('\n');
   const seenDialogues = new Set<string>();
+  const result = [...lines];
+  const order = lines
+    .map((line, index) => ({ index, isPanel: PANEL_LINE_PATTERN.test(line) }))
+    .sort((a, b) => Number(b.isPanel) - Number(a.isPanel) || a.index - b.index);
 
-  const deduplicatedLines = lines.map((line) => {
+  for (const { index } of order) {
+    const line = lines[index];
     const dialogues = extractAllDialogues(line);
-    if (dialogues.length === 0) return line;
-
+    if (!dialogues.length) continue;
     let transformed = line;
-    for (const { match, fullMatch, index } of dialogues) {
+    for (const { match, fullMatch, index: start } of [...dialogues].reverse()) {
       const key = normalizeDialogue(match);
       if (seenDialogues.has(key)) {
-        transformed = transformed.slice(0, index) + transformed.slice(index + fullMatch.length);
+        transformed = transformed.slice(0, start) + transformed.slice(start + fullMatch.length);
       } else {
         seenDialogues.add(key);
       }
     }
-    return transformed.trim();
-  });
+    result[index] = transformed === line ? line : transformed.replace(/[ \t]{2,}/g, ' ').trim();
+  }
 
-  return deduplicatedLines.filter((l) => l.length > 0).join('\n');
+  return result.filter((l) => l.trim().length > 0).join('\n');
 };
 
 export const extractStorySegmentTitle = (raw: string) => {
@@ -317,16 +328,19 @@ export const isInvalidStoryMetaBlock = (raw: string) => {
     return true;
   }
 
-  if (STORY_META_PATTERNS.some((pattern) => pattern.test(text))) {
-    return true;
-  }
-
   const hasStructuredContent =
     new RegExp(`${STORY_SCENE_LABEL_PATTERN}[:：]`, 'i').test(text) ||
     new RegExp(`${STORY_PLOT_LABEL_PATTERN}[:：]`, 'i').test(text) ||
     new RegExp(`${STORY_VISUAL_LABEL_PATTERN}[:：]`, 'i').test(text);
 
-  return !hasStructuredContent && /(?:请告诉我|继续完善|补充信息|更多信息|是否加入)/i.test(text);
+  // A block with scene/plot/visual fields is story content even if its plot or dialogue mentions
+  // "需要更多信息" etc.; only unstructured blocks can be the model talking to the user.
+  if (hasStructuredContent) {
+    return false;
+  }
+
+  return STORY_META_PATTERNS.some((pattern) => pattern.test(text)) ||
+    /(?:请告诉我|继续完善|补充信息|更多信息|是否加入)/i.test(text);
 };
 
 const extractFieldValue = (block: string, patterns: RegExp[]) => {
@@ -367,7 +381,9 @@ export const parseCharacterProfiles = (characterText: string): CharacterProfile[
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const isCJKName = (name: string) => /[\u4e00-\u9fff]/.test(name);
+// `\b` only works next to ASCII word characters, so any non-ASCII name (kanji, kana, Hangul, accents)
+// is matched as a plain substring.
+const isCJKName = (name: string) => /[^\p{ASCII}]/u.test(name);
 
 const nameMatchesSegment = (name: string, context: string): boolean => {
   const safeName = escapeRegExp(name);
@@ -502,7 +518,6 @@ interface GenerateCharacterPortraitsResult {
 }
 
 export const generateCharacterPortraits = async (
-  apiKey: string,
   {
     characterText,
     language,
@@ -533,7 +548,7 @@ export const generateCharacterPortraits = async (
   const portraits: Record<string, string> = {};
   const failures: string[] = [];
   const state = useAppStore.getState();
-  const activeImageModel = getImageApiConfig(state, apiKey).model || state.defaultImageModel;
+  const activeImageModel = getImageApiConfig(state).model || state.defaultImageModel;
   const maxRefs = getMaxReferenceImages(activeImageModel);
   const allRefImages = (sheetImage ? [sheetImage, ...referenceImages] : referenceImages).slice(0, maxRefs);
 
@@ -550,7 +565,7 @@ export const generateCharacterPortraits = async (
         hasSheet: Boolean(sheetImage),
       });
 
-      const image = await generateImage(apiKey, prompt, {
+      const image = await generateImage(prompt, {
         referenceImages: allRefImages,
         aspectRatio: '9:16',
         referenceInstruction: sheetImage
@@ -709,7 +724,6 @@ ${generatedScript.map((segment) => segment.raw).join('\n\n<scene>\n\n')}
   const characterImage = skipImageGeneration
     ? null
     : await generateImage(
-        apiKey,
         buildCharacterDesignImagePrompt({
           storyInput,
           characterText,
@@ -833,13 +847,13 @@ ${cleanedSegmentRaw}
 请直接输出漫画图片，不要附加解释。`;
 };
 
+// Images use their own provider settings and key; they never borrow the text key.
 export const generateImage = async (
-  apiKey: string,
   prompt: string,
   options: GenerateImageOptions = {},
 ): Promise<string> => {
   const state = useAppStore.getState();
-  const imgConfig = getImageApiConfig(state, apiKey);
+  const imgConfig = getImageApiConfig(state);
   if (state.imageProvider !== 'default' && !imgConfig.hasApiKey) {
     throw new Error('请为所选图像平台填写自己的 API Key');
   }

@@ -78,8 +78,8 @@
       "aliyun": "Alibaba Bailian · Qwen Image 2.1 Pro",
       "aliyun-3": "Alibaba Bailian · Qwen Image 3.0 Pro"
     },
-    "imageApiKey": "Image API Key (optional if same vendor above)",
-    "imageProviderKeyPlaceholder": "Leave blank to reuse same-vendor standard API key above",
+    "imageApiKey": "Image API Key",
+    "imageProviderKeyPlaceholder": "Enter the image provider API key",
     "rememberApiKey": "Remember API Key in this browser (saved in localStorage across reloads; disable on shared computers)",
     "defaultValue": "Default: {value} (leave blank to use)",
     "resetApiSettings": "Reset all",
@@ -100,9 +100,10 @@
     },
     "textProviderHint": "Switching providers updates the preset endpoint and recommended model.",
     "textProviderKeyPlaceholder": "Enter this provider's API key",
-    "textProviderKeyHint": "Ensure your key, region, model, and plan endpoint match. Standard Volcengine/Bailian keys are automatically reused for same-vendor image presets when left blank.",
+    "textProviderKeyHint": "Ensure your key, region, model, and plan endpoint match. Text and image are configured independently and never share keys.",
     "workspaceId": "Claude Workspace ID (optional)",
-    "workspaceIdHint": "Required for personal or service account keys without a workspace scope. Leave blank for workspace-scoped keys."
+    "workspaceIdHint": "Required for personal or service account keys without a workspace scope. Leave blank for workspace-scoped keys.",
+    "imageConfigHint": "Images are configured separately: the endpoint, model and key never inherit the text settings above. Blank endpoint and key fall back to the server defaults, if provided."
   },
   "EmptyCanvas": {
     "brand": "Huiman Ark",
@@ -221,7 +222,16 @@
     "expandSidebar": "Expand sidebar",
     "alerts": {
       "generateCharactersFailed": "Failed to generate character designs"
-    }
+    },
+    "editDialogTitle": "Edit storyboard",
+    "editTitleLabel": "Title",
+    "editContentLabel": "Storyboard content",
+    "editCharCount": "{count} chars",
+    "editContentHint": "Keep the field labels (“场景：/Scene:”, “情节概述：/Plot:”, “画面描述：/Visual:”) so each part is recognized; put dialogue on its panel line (“第N格” / “Panel N”).",
+    "editContentRequired": "Content cannot be empty",
+    "editShortcutHint": "Ctrl/⌘ + Enter to save · Esc to close",
+    "discardEditConfirm": "Discard unsaved changes?",
+    "editDoubleClickHint": "Double-click to edit"
   },
   "CharacterBoard": {
     "defaultSegmentTitle": "Segment {index}",

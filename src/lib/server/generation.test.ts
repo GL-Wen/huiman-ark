@@ -116,7 +116,7 @@ test('chat uses caller fields before environment defaults', async () => {
   assert.equal(calls[0].options.agent, false);
   assert.ok(calls[0].options.signal instanceof AbortSignal);
   assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
-    model: 'custom-model', messages: [{ role: 'system', content: 'Write' }, { role: 'user', content: 'Hello' }], temperature: 0.7,
+    model: 'custom-model', messages: [{ role: 'system', content: 'Write' }, { role: 'user', content: 'Hello' }],
   });
 });
 
@@ -161,7 +161,7 @@ test('text providers use their own endpoint, model and key without changing imag
       assert.equal(new Headers(call.init?.headers).get('Authorization'), `Bearer ${provider}-key`);
       const body = JSON.parse(String(call.init?.body));
       assert.equal(body.model, preset.model);
-      assert.equal('temperature' in body, provider !== 'claude');
+      assert.equal('temperature' in body, false);
     }
   }
   assert.equal((await image(request({ prompt: 'Draw', provider: 'claude' }, null))).status, 200);
@@ -524,6 +524,37 @@ test('Bailian Fake-IP fallback rejects private or malformed DoH answers', async 
     assert.equal((await image(request({ prompt: 'Draw' }))).status, 502);
     assert.equal(calls.length, before + 1);
   }
+});
+
+test('UI-configured provider hosts behind Fake-IP DNS resolve their real address over DoH', async () => {
+  dnsAnswers = [{ address: '198.18.0.9', family: 4 }];
+  const resolutions: string[] = [];
+  mock.method(globalThis, 'fetch', async (url: string) => {
+    resolutions.push(new URL(url).searchParams.get('name') || '');
+    return Response.json({ Status: 0, Answer: [{ type: 1, data: '93.184.216.34' }] });
+  });
+  upstream = () => Response.json({ data: [{ b64_json: png }] });
+  const response = await image(request({
+    prompt: 'Draw', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seedream-5-0-flash-260915',
+  }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(resolutions, ['ark.cn-beijing.volces.com']);
+  // Unknown hosts are still rejected when they resolve to reserved ranges.
+  assert.equal((await image(request({ prompt: 'Draw', baseUrl: 'https://unknown.example/v1' }))).status, 400);
+});
+
+test('truncated chat completions are reported instead of returned as complete', async () => {
+  upstream = () => Response.json({ choices: [{ message: { content: 'Half a story' }, finish_reason: 'length' }] });
+  const response = await chat(request({ prompt: 'Hello', systemPrompt: 'Write' }));
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error.message, /截断/);
+});
+
+test('sequential upstream calls share one deadline', async () => {
+  const { requestAi, getAiConfig } = await import('./generation.ts');
+  const config = getAiConfig(request({}), {}, 'image');
+  await assert.rejects(requestAi(config, '/v1/images/generations', { method: 'POST' }, { deadline: Date.now() - 1 }), { status: 504 });
+  assert.equal(calls.length, 0);
 });
 
 test('request size limits work without trusting content-length', async () => {

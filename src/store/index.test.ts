@@ -87,7 +87,9 @@ test('API overrides persist, credentials and server defaults stay in memory, and
     assert.equal(useAppStore.getState().imageModel, '');
     assert.equal(useAppStore.getState().apiKey, '');
     assert.equal(useAppStore.getState().textProvider, 'default');
-    assert.equal(useAppStore.getState().textProviderConfigs.claude.baseUrl, 'https://api.anthropic.com/v1');
+    // Blank means "use the preset", so preset updates are never frozen in storage.
+    assert.equal(useAppStore.getState().textProviderConfigs.claude.baseUrl, '');
+    assert.equal(getTextApiConfig({ ...useAppStore.getState(), textProvider: 'claude' }).baseUrl, 'https://api.anthropic.com/v1');
     assert.equal(useAppStore.getState().defaultApiBaseUrl, 'https://server.example');
     assert.equal(useAppStore.getState().defaultTextModel, 'server-text');
     assert.equal(useAppStore.getState().defaultImageModel, 'server-image');
@@ -122,7 +124,7 @@ test('API overrides persist, credentials and server defaults stay in memory, and
     useAppStore.getState().setCharacterPortraits({ Bob: 'data:image/png;base64,bob' });
     assert.equal(useAppStore.getState().characterPortraits['Bob'], 'data:image/png;base64,bob');
 
-    // Test opt-in rememberApiKey and image provider key sharing
+    // Text and image are configured independently: an image preset never borrows the text key.
     const { getImageApiConfig, createImageProviderConfigs } = await import('../lib/textProviders.ts');
     const textConfigsWithVolc = {
       ...useAppStore.getState().textProviderConfigs,
@@ -130,14 +132,24 @@ test('API overrides persist, credentials and server defaults stay in memory, and
     };
     useAppStore.getState().setTextApiSettings('volcengine', textConfigsWithVolc);
     useAppStore.getState().setImageApiSettings('volcengine', createImageProviderConfigs());
-    assert.equal(getImageApiConfig(useAppStore.getState()).apiKey, 'shared-volc-key');
+    assert.equal(getImageApiConfig(useAppStore.getState()).apiKey, '');
+    assert.equal(getImageApiConfig(useAppStore.getState()).hasApiKey, false);
     assert.equal(getImageApiConfig(useAppStore.getState()).model, 'doubao-seedream-5-0-flash-260915');
+    useAppStore.getState().setImageApiSettings('default', createImageProviderConfigs());
+    useAppStore.getState().setApiKey('text-only-key');
+    useAppStore.getState().setApiBaseUrl('https://text-only.example');
+    useAppStore.getState().setImageApiKey('image-only-key');
+    useAppStore.getState().setImageApiBaseUrl('https://image-only.example');
+    assert.equal(getImageApiConfig(useAppStore.getState()).apiKey, 'image-only-key');
+    assert.equal(getImageApiConfig(useAppStore.getState()).baseUrl, 'https://image-only.example');
 
     useAppStore.getState().setRememberApiKey(true);
     useAppStore.getState().setApiKey('persisted-local-key');
     const savedWithKey = JSON.parse(values.get('huiman-ark-storage')!).state;
     assert.equal(savedWithKey.rememberApiKey, true);
     assert.equal(savedWithKey.apiKey, 'persisted-local-key');
+    assert.equal(savedWithKey.imageApiKey, 'image-only-key');
+    assert.equal(savedWithKey.imageApiBaseUrl, 'https://image-only.example');
     assert.equal(savedWithKey.textProviderConfigs.volcengine.apiKey, 'shared-volc-key');
 
     const rawBeforeReload = values.get('huiman-ark-storage')!;
@@ -147,6 +159,21 @@ test('API overrides persist, credentials and server defaults stay in memory, and
     await useAppStore.persist.rehydrate();
     assert.equal(useAppStore.getState().apiKey, 'persisted-local-key');
     assert.equal(useAppStore.getState().textProviderConfigs.volcengine.apiKey, 'shared-volc-key');
+    assert.equal(useAppStore.getState().imageApiKey, 'image-only-key');
+
+    // Migration: old saves copied preset values and shared apiBaseUrl with images; invalid panel ranges are dropped.
+    values.set('huiman-ark-storage', JSON.stringify({ state: {
+      apiBaseUrl: 'https://legacy-shared.example', panelsPerParagraph: '8~6',
+      textProviderConfigs: { volcengine: { baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seed-2-1-lite-260915', workspaceId: '' } },
+      imageProviderConfigs: { aliyun: { baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'my-custom-qwen' } },
+    }, version: 0 }));
+    await useAppStore.persist.rehydrate();
+    assert.equal(useAppStore.getState().textProviderConfigs.volcengine.baseUrl, '');
+    assert.equal(useAppStore.getState().textProviderConfigs.volcengine.model, '');
+    assert.equal(useAppStore.getState().imageProviderConfigs.aliyun.baseUrl, '');
+    assert.equal(useAppStore.getState().imageProviderConfigs.aliyun.model, 'my-custom-qwen');
+    assert.equal(useAppStore.getState().imageApiBaseUrl, 'https://legacy-shared.example');
+    assert.equal(useAppStore.getState().panelsPerParagraph, '3~6');
   } finally {
     Reflect.deleteProperty(globalThis, 'window');
   }

@@ -109,7 +109,8 @@ export const loadBuiltinShowcase = async () => {
     toDataUrl('/showcase/cut-4.png'),
   ]);
 
-  useAppStore.setState({
+  useAppStore.setState((state) => ({
+    generationRunId: state.generationRunId + 1,
     storyInput:
       '霓虹暴雨倾盆的未来老巷深处，藏着一家挂着暖金纸灯笼的「拾忆当铺」。义体快递员陆沉浑身湿透冲进店内，决定典当自己最珍贵的记忆来换取救命药剂；冷面女老板林晚与戴着黄铜机械义眼的胖橘猫阿橘依规收下记忆，却在雨停后的清晨揭开了一个藏在木盒里的温柔秘密。',
     animeStyle: 'cyberpunk',
@@ -137,5 +138,5 @@ export const loadBuiltinShowcase = async () => {
     },
     pendingComicId: null,
     currentStep: 'done',
-  });
+  }));
 };

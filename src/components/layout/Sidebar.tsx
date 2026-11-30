@@ -294,11 +294,14 @@ export const Sidebar: React.FC = () => {
     setCharacterPortraits,
     setGeneratedComics,
     setPendingComicId,
+    bumpGenerationRun,
     generatedScript,
     currentStep,
   } = useAppStore();
 
   const isGeneratingStory = currentStep === 'generating_story';
+  // Any running generation (story, characters, comics) blocks starting a new story.
+  const isBusy = currentStep.startsWith('generating_');
   const paragraphCountValue = normalizeParagraphCountValue(paragraphCount);
   const initialPanelsRange = React.useMemo(
     () => getPanelsPerParagraphInputValues(panelsPerParagraph),
@@ -353,6 +356,22 @@ export const Sidebar: React.FC = () => {
     setMinPanelsPerParagraph(nextRange.min);
     setMaxPanelsPerParagraph(nextRange.max);
   }, [panelsPerParagraph]);
+
+  // The inputs are drafts: only valid ranges reach the store, so the store never holds a value the
+  // inputs don't show, and half-typed values (8~6 on the way to 8~10) are not snapped back.
+  const commitPanelsRange = (min: string, max: string) => {
+    const normalized = normalizePanelsPerParagraphRange(`${min}~${max}`);
+    if (normalized && normalized !== panelsPerParagraph) setPanelsPerParagraph(normalized);
+  };
+
+  const revertInvalidPanelsRange = (event: React.FocusEvent<HTMLInputElement>) => {
+    const next = event.relatedTarget;
+    if (next instanceof HTMLInputElement && next.type === 'number' && next.closest('[data-panels-range]')) return;
+    if (normalizePanelsPerParagraphRange(`${minPanelsPerParagraph}~${maxPanelsPerParagraph}`)) return;
+    const stored = getPanelsPerParagraphInputValues(panelsPerParagraph);
+    setMinPanelsPerParagraph(stored.min);
+    setMaxPanelsPerParagraph(stored.max);
+  };
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -418,19 +437,18 @@ export const Sidebar: React.FC = () => {
       paragraphPrompt = `【段落数量】请生成 ${parsedCount} 个段落。`;
     }
 
-    const normalizedPanelsPerParagraph = normalizePanelsPerParagraphRange(panelsPerParagraph);
+    // Validate what the inputs show, not a possibly stale store value.
+    const normalizedPanelsPerParagraph = normalizePanelsPerParagraphRange(`${minPanelsPerParagraph}~${maxPanelsPerParagraph}`);
     if (!normalizedPanelsPerParagraph) {
       alert(t('alerts.invalidPanelsPerParagraph'));
       return;
     }
+    setPanelsPerParagraph(normalizedPanelsPerParagraph);
 
+    // Existing characters and comics are only replaced once the new story arrives, so a failed
+    // request leaves the user's previous work untouched.
+    const previousStep = currentStep;
     setCurrentStep('generating_story');
-    setCharacterDesign(null);
-    setCharacterDesignImage(null);
-    setCharacterNames([]);
-    setCharacterPortraits({});
-    setGeneratedComics({});
-    setPendingComicId(null);
 
     try {
       const prompt = `
@@ -463,11 +481,18 @@ export const Sidebar: React.FC = () => {
         throw new Error(t('alerts.invalidResult'));
       }
 
+      bumpGenerationRun();
+      setCharacterDesign(null);
+      setCharacterDesignImage(null);
+      setCharacterNames([]);
+      setCharacterPortraits({});
+      setGeneratedComics({});
+      setPendingComicId(null);
       setGeneratedScript(parsedScript);
       setCurrentStep('story_done');
     } catch (error) {
       alert(error instanceof Error ? error.message : t('alerts.generateFailed'));
-      setCurrentStep('initial');
+      setCurrentStep(previousStep);
     }
   };
 
@@ -547,9 +572,9 @@ export const Sidebar: React.FC = () => {
 
         <button
           onClick={handleGenerateStory}
-          disabled={isGeneratingStory}
+          disabled={isBusy}
           className={`w-full py-3 rounded-lg font-bold flex items-center justify-center transition-colors ${
-            isGeneratingStory
+            isBusy
               ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
               : 'bg-indigo-600 text-white hover:bg-indigo-700'
           }`}
@@ -624,7 +649,7 @@ export const Sidebar: React.FC = () => {
                   <Grid2x2 className="w-3.5 h-3.5 mr-1.5 text-gray-400" />
                   {t('panelsPerParagraphLabel')}
                 </label>
-                <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-center">
+                <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-center" data-panels-range>
                   <input
                     type="number"
                     min={1}
@@ -632,8 +657,9 @@ export const Sidebar: React.FC = () => {
                     onChange={(e) => {
                       const nextMin = e.target.value;
                       setMinPanelsPerParagraph(nextMin);
-                      setPanelsPerParagraph(`${nextMin}~${maxPanelsPerParagraph}`);
+                      commitPanelsRange(nextMin, maxPanelsPerParagraph);
                     }}
+                    onBlur={revertInvalidPanelsRange}
                     placeholder={t('panelsPerParagraphMinPlaceholder')}
                     className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400"
                   />
@@ -645,8 +671,9 @@ export const Sidebar: React.FC = () => {
                     onChange={(e) => {
                       const nextMax = e.target.value;
                       setMaxPanelsPerParagraph(nextMax);
-                      setPanelsPerParagraph(`${minPanelsPerParagraph}~${nextMax}`);
+                      commitPanelsRange(minPanelsPerParagraph, nextMax);
                     }}
+                    onBlur={revertInvalidPanelsRange}
                     placeholder={t('panelsPerParagraphMaxPlaceholder')}
                     className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400"
                   />

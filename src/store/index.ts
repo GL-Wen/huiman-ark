@@ -54,6 +54,10 @@ interface AppState {
   setApiKey: (key: string) => void;
   apiBaseUrl: string;
   setApiBaseUrl: (baseUrl: string) => void;
+  imageApiKey: string;
+  setImageApiKey: (key: string) => void;
+  imageApiBaseUrl: string;
+  setImageApiBaseUrl: (baseUrl: string) => void;
   textModel: string;
   setTextModel: (model: string) => void;
   imageModel: string;
@@ -120,8 +124,18 @@ interface AppState {
   pendingComicId: string | null;
   setPendingComicId: (scriptId: string | null) => void;
 
+  // Bumped whenever the current story is replaced, so in-flight generations for the old story can
+  // tell their results are stale and drop them instead of writing into the new story.
+  generationRunId: number;
+  bumpGenerationRun: () => void;
+
   clearHistory: () => void;
 }
+
+const isValidPanelsRange = (value: string) => {
+  const match = value.match(/^(\d+)~(\d+)$/);
+  return Boolean(match && Number(match[1]) >= 1 && Number(match[2]) >= Number(match[1]));
+};
 
 export const useAppStore = create<AppState>()(
   persist(
@@ -138,6 +152,10 @@ export const useAppStore = create<AppState>()(
       setApiKey: (key) => set({ apiKey: key }),
       apiBaseUrl: '',
       setApiBaseUrl: (apiBaseUrl) => set({ apiBaseUrl }),
+      imageApiKey: '',
+      setImageApiKey: (imageApiKey) => set({ imageApiKey }),
+      imageApiBaseUrl: '',
+      setImageApiBaseUrl: (imageApiBaseUrl) => set({ imageApiBaseUrl }),
       textModel: '',
       setTextModel: (textModel) => set({ textModel }),
       imageModel: '',
@@ -153,7 +171,7 @@ export const useAppStore = create<AppState>()(
         hasDefaultApiKey: config.hasApiKey,
       }),
       resetApiOverrides: () => set({
-        apiBaseUrl: '', textModel: '', imageModel: '', apiKey: '', rememberApiKey: false,
+        apiBaseUrl: '', textModel: '', imageModel: '', apiKey: '', imageApiBaseUrl: '', imageApiKey: '', rememberApiKey: false,
         textProvider: 'default', textProviderConfigs: createTextProviderConfigs(),
         imageProvider: 'default', imageProviderConfigs: createImageProviderConfigs(),
       }),
@@ -230,8 +248,12 @@ export const useAppStore = create<AppState>()(
       pendingComicId: null,
       setPendingComicId: (scriptId) => set({ pendingComicId: scriptId }),
 
+      generationRunId: 0,
+      bumpGenerationRun: () => set((state) => ({ generationRunId: state.generationRunId + 1 })),
+
       clearHistory: () =>
-        set({
+        set((state) => ({
+          generationRunId: state.generationRunId + 1,
           storyInput: '',
           paragraphCount: 'auto',
           customParagraphCount: '10',
@@ -249,7 +271,7 @@ export const useAppStore = create<AppState>()(
           characterPortraits: {},
           generatedComics: {},
           pendingComicId: null,
-        }),
+        })),
     }),
     {
       name: 'huiman-ark-storage',
@@ -263,6 +285,10 @@ export const useAppStore = create<AppState>()(
           for (const field of ['baseUrl', 'model', 'workspaceId'] as const) {
             if (typeof config?.[field] === 'string') textProviderConfigs[provider][field] = config[field];
           }
+          // Older versions stored copies of the preset; treat those as "use the preset".
+          for (const field of ['baseUrl', 'model'] as const) {
+            if (textProviderConfigs[provider][field].trim() === TEXT_PROVIDER_PRESETS[provider][field]) textProviderConfigs[provider][field] = '';
+          }
           if (rememberApiKey && typeof config?.apiKey === 'string') {
             textProviderConfigs[provider].apiKey = config.apiKey;
           }
@@ -272,6 +298,7 @@ export const useAppStore = create<AppState>()(
           const config = saved?.imageProviderConfigs?.[provider];
           for (const field of ['baseUrl', 'model'] as const) {
             if (typeof config?.[field] === 'string') imageProviderConfigs[provider][field] = config[field];
+            if (imageProviderConfigs[provider][field].trim() === IMAGE_PROVIDER_PRESETS[provider][field]) imageProviderConfigs[provider][field] = '';
           }
           if (rememberApiKey && typeof config?.apiKey === 'string') {
             imageProviderConfigs[provider].apiKey = config.apiKey;
@@ -287,19 +314,28 @@ export const useAppStore = create<AppState>()(
           apiBaseUrl: typeof saved?.apiBaseUrl === 'string' ? saved.apiBaseUrl : '',
           textModel: typeof saved?.textModel === 'string' ? saved.textModel : '',
           imageModel: typeof saved?.imageModel === 'string' ? saved.imageModel : '',
+          // Before text and image were configured separately, the image endpoint followed apiBaseUrl/apiKey.
+          imageApiBaseUrl: typeof saved?.imageApiBaseUrl === 'string'
+            ? saved.imageApiBaseUrl
+            : typeof saved?.apiBaseUrl === 'string' ? saved.apiBaseUrl : '',
           language: saved?.language ?? currentState.language,
           paragraphCount: saved?.paragraphCount ?? currentState.paragraphCount,
           customParagraphCount: saved?.customParagraphCount ?? currentState.customParagraphCount,
-          panelsPerParagraph: typeof saved?.panelsPerParagraph === 'string' ? saved.panelsPerParagraph : currentState.panelsPerParagraph,
+          panelsPerParagraph: typeof saved?.panelsPerParagraph === 'string' && isValidPanelsRange(saved.panelsPerParagraph)
+            ? saved.panelsPerParagraph
+            : currentState.panelsPerParagraph,
           ratio: saved?.ratio ?? currentState.ratio,
           animeStyle: saved?.animeStyle ?? currentState.animeStyle,
           customAnimeStyle: saved?.customAnimeStyle ?? currentState.customAnimeStyle,
           style: saved?.style ?? currentState.style,
           apiKey: rememberApiKey && typeof saved?.apiKey === 'string' ? saved.apiKey : '',
+          imageApiKey: !rememberApiKey ? '' : typeof saved?.imageApiKey === 'string'
+            ? saved.imageApiKey
+            : typeof saved?.apiKey === 'string' ? saved.apiKey : '',
         };
       },
       partialize: (state) => ({
-        ...(state.rememberApiKey ? { rememberApiKey: true, apiKey: state.apiKey } : {}),
+        ...(state.rememberApiKey ? { rememberApiKey: true, apiKey: state.apiKey, imageApiKey: state.imageApiKey } : {}),
         textProvider: state.textProvider,
         textProviderConfigs: Object.fromEntries(Object.entries(state.textProviderConfigs).map(([provider, config]) => [provider, {
           baseUrl: config.baseUrl,
@@ -316,6 +352,7 @@ export const useAppStore = create<AppState>()(
         apiBaseUrl: state.apiBaseUrl,
         textModel: state.textModel,
         imageModel: state.imageModel,
+        imageApiBaseUrl: state.imageApiBaseUrl,
         language: state.language,
         paragraphCount: state.paragraphCount,
         customParagraphCount: state.customParagraphCount,

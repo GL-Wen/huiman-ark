@@ -50,7 +50,7 @@ No LoRA training required: Huiman Ark extracts structured character profiles fro
 - **Guided 4-Step Studio**: `1. Story & Inspiration Templates → 2. Inline Storyboard Script Editing → 3. Ensemble Sheet & Individual Portraits → 4. Batch Generation, Resume Remaining & Export`.
 - **Multi-Provider Presets Out of the Box**:
   - **Text**: Volcengine Ark (Doubao standard / Agent Plan / Coding Plan), Alibaba Bailian (Qwen standard / Coding Plan), official Claude API, and OpenAI-compatible `chat/completions` endpoints.
-  - **Image**: Native adapters for **Volcengine Seedream 5.0 Flash / Pro** (2K PNG), **Alibaba Bailian Qwen Image 2.1 / 3.0**, and OpenAI-compatible `images/generations` & `images/edits` (`b64_json`). Same-vendor standard API keys are shared automatically.
+  - **Image**: Native adapters for **Volcengine Seedream 5.0 Flash / Pro** (2K PNG), **Alibaba Bailian Qwen Image 2.1 / 3.0**, and OpenAI-compatible `images/generations` & `images/edits` (`b64_json`). Text and image each have their own endpoint, model and API key; neither inherits the other.
 - **Zero-Dependency Rich Export**: Built-in pure TypeScript PKZip builder (bundles Markdown outline, JSON storyboard, ensemble sheet, individual portraits, and all comic pages) plus seamless vertical **Webtoon long-strip PNG stitching**.
 - **Hardened Server Relay**: Private/reserved IP blocklists, DNS-pinned sockets (anti-DNS rebinding), redirect rejection, strict streaming payload bounds, and automatic API key redaction on upstream errors.
 - **Multilingual UI & Output**: Chinese, English, and Japanese interfaces and comic dialogue generation.

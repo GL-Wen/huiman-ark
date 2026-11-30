@@ -23,6 +23,7 @@ type SessionSnapshot = {
 };
 
 const SESSION_ID = 'current-session';
+const SAVE_DEBOUNCE_MS = 800;
 const storage = new IndexedDbStorage<SessionSnapshot>({
   dbName: 'HuimanArkDB',
   storeName: 'sessions',
@@ -164,24 +165,54 @@ export const useSessionPersistence = () => {
     };
   }, []);
 
+  // Snapshots include every generated image (often tens of MB), so writes are debounced instead of
+  // re-serializing everything on each keystroke; pending changes are flushed when the page is hidden.
+  const pendingSnapshotRef = useRef<SessionSnapshot | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushRef = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
+    const flush = () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const pending = pendingSnapshotRef.current;
+      if (!pending) return;
+      pendingSnapshotRef.current = null;
+      void (async () => {
+        try {
+          if (!isMeaningfulSnapshot(pending)) {
+            await storage.clear();
+            return;
+          }
+          await storage.save(SESSION_ID, pending);
+        } catch (error) {
+          console.error('保存会话失败', error);
+        }
+      })();
+    };
+    flushRef.current = flush;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      flush();
+    };
+  }, []);
+
+
   useEffect(() => {
     if (isRestoringRef.current) {
       return;
     }
 
-    const save = async () => {
-      try {
-        if (!isMeaningfulSnapshot(snapshot)) {
-          await storage.clear();
-          return;
-        }
-
-        await storage.save(SESSION_ID, snapshot);
-      } catch (error) {
-        console.error('保存会话失败', error);
-      }
-    };
-
-    save();
+    pendingSnapshotRef.current = snapshot;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => flushRef.current(), SAVE_DEBOUNCE_MS);
   }, [snapshot]);
 };

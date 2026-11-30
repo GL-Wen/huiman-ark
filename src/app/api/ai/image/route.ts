@@ -6,6 +6,7 @@ import {
   readAiResponse,
   readJsonBody,
   requestAi,
+  UPSTREAM_TIMEOUT_MS,
   upstreamError,
 } from '../../../../lib/server/generation.ts';
 
@@ -18,7 +19,7 @@ const MAX_REFERENCE_BYTES = 20 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 25 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 
-const loadBailianResult = async (config: ReturnType<typeof getAiConfig>, value: unknown) => {
+const loadBailianResult = async (config: ReturnType<typeof getAiConfig>, value: unknown, deadline: number) => {
   let url: URL;
   try {
     if (typeof value !== 'string' || value.length > 8192) throw new Error('Invalid image URL');
@@ -30,7 +31,7 @@ const loadBailianResult = async (config: ReturnType<typeof getAiConfig>, value: 
       !isBailianResultHost(url.hostname)) {
     throw new GenerationHttpError('百炼图片地址必须来自官方 DashScope OSS 域名', 502);
   }
-  const response = await requestAi({ ...config, baseUrl: url.href, apiKey: '', userProvidedBaseUrl: true }, '', { method: 'GET' }).catch((error) => {
+  const response = await requestAi({ ...config, baseUrl: url.href, apiKey: '', userProvidedBaseUrl: true }, '', { method: 'GET' }, { deadline }).catch((error) => {
     if (error instanceof GenerationHttpError && error.status === 400) {
       throw new GenerationHttpError('无法安全访问百炼返回的图片地址', 502);
     }
@@ -69,6 +70,8 @@ const loadReference = (value: string, maxBytes: number) => {
 
 export async function POST(request: Request) {
   try {
+    // One budget for every upstream call (Bailian makes two) so the route finishes before maxDuration.
+    const deadline = Date.now() + UPSTREAM_TIMEOUT_MS;
     const body = await readJsonBody(request, 170 * 1024 * 1024);
     const config = getAiConfig(request, body, 'image');
     const { apiKey, model } = config;
@@ -116,7 +119,7 @@ export async function POST(request: Request) {
           ...(references.length ? { image: references.map((value, index) =>
             value.replace(/^data:[^;]+;/i, `data:${loadedReferences[index].mimeType};`)) } : {}),
         }),
-      });
+      }, { deadline });
     } else if (isBailian) {
       if (loadedReferences.some(({ mimeType }) => !['image/jpeg', 'image/png', 'image/webp'].includes(mimeType))) {
         throw new GenerationHttpError('百炼参考图请使用 JPEG、PNG 或 WebP 格式', 400);
@@ -135,7 +138,7 @@ export async function POST(request: Request) {
           ] }] },
           parameters: { size: size.replace('x', '*'), n: 1 },
         }),
-      });
+      }, { deadline });
     } else if (loadedReferences.length) {
       const form = new FormData();
       form.append('model', model);
@@ -151,7 +154,7 @@ export async function POST(request: Request) {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}` },
         body: form,
-      });
+      }, { deadline });
     } else {
       upstream = await requestAi(config, '/v1/images/generations', {
         method: 'POST',
@@ -160,7 +163,7 @@ export async function POST(request: Request) {
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({ model, prompt: finalPrompt, size, n: 1, quality: 'high', output_format: 'png' }),
-      });
+      }, { deadline });
     }
 
     if (!upstream.ok) {
@@ -174,7 +177,7 @@ export async function POST(request: Request) {
     let buffer: Buffer;
     if (!image?.b64_json) {
       if (isBailian && image?.url) {
-        buffer = await loadBailianResult(config, image.url);
+        buffer = await loadBailianResult(config, image.url, deadline);
       } else if (image?.url) {
         throw new GenerationHttpError('当前接口仅返回远程图片链接，请使用支持 Base64 图片输出的 AI 接口', 502);
       } else {

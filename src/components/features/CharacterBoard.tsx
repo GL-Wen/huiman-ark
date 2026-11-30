@@ -3,7 +3,7 @@ import { useTranslations } from 'next-intl';
 import { useAppStore, ScriptSegment } from '../../store';
 import { Users, Download, PlaySquare, RefreshCw, ChevronLeft, RotateCcw, Square, Pencil, Check, X, Archive, FileImage, ChevronDown } from 'lucide-react';
 import { createZipArchive, base64ToUint8Array } from '../../lib/zip.ts';
-import { stitchComicsToBlob } from '../../lib/stitchComics.ts';
+import { stitchComicsToBlobs } from '../../lib/stitchComics.ts';
 import { ImageLightbox, type ImageLightboxItem } from '../common/ImageLightbox';
 import {
   buildComicPagePrompt,
@@ -30,6 +30,13 @@ const downloadImage = (url: string, filename: string) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+};
+
+// Revoking right after click() can cancel the download in Firefox/Safari, so release the URL later.
+const downloadBlob = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  downloadImage(url, filename);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
 const getSegmentDisplayContent = (raw: string) => raw.replace(/^\s*\[[^\]]+\]\s*\n?/, '').trim();
@@ -209,12 +216,27 @@ export const CharacterBoard: React.FC = () => {
     [characterDesign, characterDesignImage, characterNames, characterPortraits, displayCharacterDesign, referenceImages],
   );
 
+  // Results belong to the story that was current when the request started. If the story was replaced
+  // meanwhile (new story, showcase, clear), they are dropped instead of landing on the new story's cuts.
+  const isStaleRun = (runId: number) => useAppStore.getState().generationRunId !== runId;
+  // Only move between comic-board steps; never yank the user off the script view or a new story.
+  const setBoardStep = useCallback((step: 'generating_comics' | 'characters_done' | 'done') => {
+    const current = useAppStore.getState().currentStep;
+    if (current === 'generating_comics' || current === 'characters_done' || current === 'done') setCurrentStep(step);
+  }, [setCurrentStep]);
+
+  useEffect(() => () => {
+    // Leaving the board stops a running batch after the page in flight.
+    cancelGenerateAllRef.current = true;
+  }, []);
+
   const resolveStepAfterSingle = useCallback(
     (scriptId: string) => {
-      const nextCompletedCount = new Set([...Object.keys(generatedComics), scriptId]).size;
-      return nextCompletedCount >= generatedScript.length ? 'done' : 'characters_done';
+      const latestComics = useAppStore.getState().generatedComics;
+      const allDone = generatedScript.length > 0 && generatedScript.every((s) => s.id === scriptId || Boolean(latestComics[s.id]));
+      return allDone ? 'done' : 'characters_done';
     },
-    [generatedComics, generatedScript.length],
+    [generatedScript],
   );
 
   const handleGenerateComic = useCallback(
@@ -230,8 +252,9 @@ export const CharacterBoard: React.FC = () => {
         return;
       }
 
+      const runId = useAppStore.getState().generationRunId;
       if (options.manageStep) {
-        setCurrentStep('generating_comics');
+        setBoardStep('generating_comics');
       }
 
       setGeneratingCuts((prev) => ({ ...prev, [script.id]: true }));
@@ -257,7 +280,7 @@ export const CharacterBoard: React.FC = () => {
           portraitNames,
           panelsPerParagraph,
         });
-        const imageUrl = await generateImage(apiKey, prompt, {
+        const imageUrl = await generateImage(prompt, {
           referenceImages: images,
           aspectRatio: ratio,
           referenceInstruction: buildComicReferenceInstruction({
@@ -267,21 +290,23 @@ export const CharacterBoard: React.FC = () => {
           referenceLabels: labels,
         });
 
+        if (isStaleRun(runId)) return imageUrl;
         setGeneratedComic(script.id, imageUrl);
         setPendingComicId(null);
 
         if (options.manageStep) {
-          setCurrentStep(resolveStepAfterSingle(script.id));
+          setBoardStep(resolveStepAfterSingle(script.id));
         } else if (resolveStepAfterSingle(script.id) === 'done') {
-          setCurrentStep('done');
+          setBoardStep('done');
         }
 
         return imageUrl;
       } catch (error) {
+        if (isStaleRun(runId)) throw error;
         const message = error instanceof Error ? error.message : t('alerts.imageFailed');
         setGenerationErrors((prev) => ({ ...prev, [script.id]: message }));
         if (options.manageStep) {
-          setCurrentStep('characters_done');
+          setBoardStep('characters_done');
         }
         if (!options.silent) {
           alert(message);
@@ -292,7 +317,6 @@ export const CharacterBoard: React.FC = () => {
       }
     },
     [
-      apiKey,
       buildReferenceImages,
       characterDesign,
       characterNames,
@@ -304,7 +328,7 @@ export const CharacterBoard: React.FC = () => {
       openApiSettings,
       ratio,
       resolveStepAfterSingle,
-      setCurrentStep,
+      setBoardStep,
       setGeneratedComic,
       setPendingComicId,
       storyInput,
@@ -393,9 +417,7 @@ export const CharacterBoard: React.FC = () => {
 
       const zipBytes = createZipArchive(files);
       const blob = new Blob([zipBytes as BlobPart], { type: 'application/zip' });
-      const url = URL.createObjectURL(blob);
-      downloadImage(url, 'huiman-ark-comics.zip');
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, 'huiman-ark-comics.zip');
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Export failed');
     } finally {
@@ -420,13 +442,16 @@ export const CharacterBoard: React.FC = () => {
         return;
       }
 
-      const blob = await stitchComicsToBlob(items, {
+      const blobs = await stitchComicsToBlobs(items, {
         targetWidth: ratio === '9:16' ? 1080 : 1920,
         gap: 16,
       });
-      const url = URL.createObjectURL(blob);
-      downloadImage(url, 'huiman-ark-webtoon-strip.png');
-      URL.revokeObjectURL(url);
+      blobs.forEach((blob, index) => {
+        const filename = blobs.length > 1
+          ? `huiman-ark-webtoon-strip-${String(index + 1).padStart(2, '0')}.png`
+          : 'huiman-ark-webtoon-strip.png';
+        window.setTimeout(() => downloadBlob(blob, filename), index * 300);
+      });
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Export failed');
     } finally {
@@ -503,7 +528,7 @@ export const CharacterBoard: React.FC = () => {
       setGeneratingPortraits((prev) => ({ ...prev, [profile.name]: true }));
       try {
         const selectedAnimeStyle = getAnimeStylePrompt(animeStyle, customAnimeStyle);
-        const { portraits, failures } = await generateCharacterPortraits(apiKey, {
+        const { portraits, failures } = await generateCharacterPortraits({
           characterText: displayCharacterDesign || characterDesign || '',
           language,
           animeStyle: selectedAnimeStyle,
@@ -530,7 +555,6 @@ export const CharacterBoard: React.FC = () => {
       }
     },
     [
-      apiKey,
       animeStyle,
       characterDesign,
       characterDesignImage,
@@ -555,7 +579,7 @@ export const CharacterBoard: React.FC = () => {
     setIsGeneratingAllPortraits(true);
     try {
       const selectedAnimeStyle = getAnimeStylePrompt(animeStyle, customAnimeStyle);
-      const { portraits, failures } = await generateCharacterPortraits(apiKey, {
+      const { portraits, failures } = await generateCharacterPortraits({
         characterText: displayCharacterDesign || characterDesign || '',
         language,
         animeStyle: selectedAnimeStyle,
@@ -582,7 +606,6 @@ export const CharacterBoard: React.FC = () => {
       setIsGeneratingAllPortraits(false);
     }
   }, [
-    apiKey,
     animeStyle,
     characterDesign,
     characterDesignImage,
@@ -622,17 +645,22 @@ export const CharacterBoard: React.FC = () => {
         return;
       }
 
+      const runId = useAppStore.getState().generationRunId;
       cancelGenerateAllRef.current = false;
       setIsCancellingAll(false);
       setIsGeneratingAll(true);
-      setCurrentStep('generating_comics');
+      setBoardStep('generating_comics');
       setPendingComicId(null);
 
       let hasError = false;
 
       for (let i = 0; i < scriptsToRun.length; i++) {
-        if (cancelGenerateAllRef.current) {
+        if (cancelGenerateAllRef.current || isStaleRun(runId)) {
           break;
+        }
+        // Skip pages that finished meanwhile (e.g. started by hand from a card).
+        if (scriptsToRun !== generatedScript && useAppStore.getState().generatedComics[scriptsToRun[i].id]) {
+          continue;
         }
         const targetScript = scriptsToRun[i];
         const targetIndex = generatedScript.findIndex((s) => s.id === targetScript.id);
@@ -647,21 +675,22 @@ export const CharacterBoard: React.FC = () => {
         }
       }
 
-      const wasCancelled = cancelGenerateAllRef.current;
+      const wasCancelled = cancelGenerateAllRef.current || isStaleRun(runId);
       setGeneratingAllIndex(-1);
       setIsGeneratingAll(false);
       setIsCancellingAll(false);
       cancelGenerateAllRef.current = false;
+      if (isStaleRun(runId)) return;
 
       const latestComics = useAppStore.getState().generatedComics;
       const allDoneNow = generatedScript.length > 0 && generatedScript.every((s) => Boolean(latestComics[s.id]));
-      setCurrentStep(!hasError && !wasCancelled && allDoneNow ? 'done' : 'characters_done');
+      setBoardStep(!hasError && !wasCancelled && allDoneNow ? 'done' : 'characters_done');
 
       if (hasError && !wasCancelled) {
         alert(t('alerts.partialFailed'));
       }
     },
-    [generatedScript, handleGenerateComic, openApiSettings, setCurrentStep, setPendingComicId, t],
+    [generatedScript, handleGenerateComic, openApiSettings, setBoardStep, setPendingComicId, t],
   );
 
   const handleGenerateAll = useCallback(async () => {
@@ -1166,7 +1195,7 @@ export const CharacterBoard: React.FC = () => {
 
                 <button
                   onClick={() => handleGenerateComic(script, { manageStep: false })}
-                  disabled={isGenerating}
+                  disabled={isGenerating || isGeneratingAll}
                   className={`px-3 py-1 rounded text-[11px] font-medium flex items-center transition-colors ${
                     isGenerating
                       ? 'text-gray-400 cursor-not-allowed'

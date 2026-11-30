@@ -136,6 +136,14 @@ export const isPublicAddress = (address: string) => {
 
 export const isBailianResultHost = (hostname: string) => /^dashscope-[a-z0-9-]+\.oss-[a-z0-9-]+\.aliyuncs\.com$/i.test(hostname);
 
+// Well-known public provider hosts that may be reached via UI presets. Behind a Fake-IP resolver they
+// resolve to 198.18.0.0/15, so their real address is looked up over DoH before it is pinned.
+export const isKnownPublicProviderHost = (hostname: string) =>
+  isBailianResultHost(hostname) ||
+  /^(?:[a-z0-9-]+\.)*dashscope\.aliyuncs\.com$/i.test(hostname) ||
+  /^[a-z0-9-]+\.maas\.aliyuncs\.com$/i.test(hostname) ||
+  /^ark\.cn-[a-z0-9-]+\.volces\.com$/i.test(hostname);
+
 const publicAddress = async (url: URL) => {
   const hostname = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (hostname === 'localhost' || /\.(?:localhost|local|internal|home\.arpa)\.?$/i.test(hostname)) {
@@ -157,7 +165,7 @@ const publicAddress = async (url: URL) => {
       if (timer) clearTimeout(timer);
     }
   }
-  if (isBailianResultHost(hostname) && addresses.length && addresses.every(({ address, family }) =>
+  if (isKnownPublicProviderHost(hostname) && addresses.length && addresses.every(({ address, family }) =>
     family === 4 && isIP(address) === 4 && /^198\.(?:18|19)\./.test(address))) {
     // Fake-IP proxies require real DNS answers before a public address can be pinned.
     try {
@@ -172,7 +180,7 @@ const publicAddress = async (url: URL) => {
         return { address: answer.data, family: 4 };
       });
     } catch {
-      throw new GenerationHttpError('无法解析百炼图片的真实公网地址', 400);
+      throw new GenerationHttpError('无法解析 AI 服务的真实公网地址', 400);
     }
   }
   if (!addresses.length || addresses.some(({ address, family }) => !isPublicAddress(address) || isIP(address) !== family)) {
@@ -181,7 +189,15 @@ const publicAddress = async (url: URL) => {
   return addresses[0];
 };
 
-export const requestAi = async (config: ReturnType<typeof getAiConfig>, path: string, init: RequestInit) => {
+export const UPSTREAM_TIMEOUT_MS = 285_000;
+
+// `deadline` (epoch ms) lets several sequential upstream calls share one budget that fits the route's maxDuration.
+export const requestAi = async (
+  config: ReturnType<typeof getAiConfig>,
+  path: string,
+  init: RequestInit,
+  { deadline = Date.now() + UPSTREAM_TIMEOUT_MS }: { deadline?: number } = {},
+) => {
   try {
     const apiPath = /\/v\d+$/.test(config.baseUrl) ? path.replace(/^\/v1\//, '/') : path;
     const url = new URL(`${config.baseUrl}${apiPath}`);
@@ -190,13 +206,15 @@ export const requestAi = async (config: ReturnType<typeof getAiConfig>, path: st
     if (config.apiKey) headers.set('Authorization', `Bearer ${config.apiKey}`);
     headers.set('Accept-Encoding', 'identity');
     const serialized = new Request(url, { method: init.method || 'POST', headers, body: init.body });
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) throw new GenerationHttpError('AI 服务响应超时，请稍后重试', 504);
     return await new Promise<Response>((resolve, reject) => {
       const transport = url.protocol === 'https:' ? https : http;
       const outgoing = transport.request(url, {
         method: serialized.method,
         headers: Object.fromEntries(serialized.headers),
         agent: false,
-        signal: AbortSignal.timeout(285_000),
+        signal: AbortSignal.timeout(remainingMs),
         ...(address ? {
           family: address.family,
           lookup: (_hostname, options, callback) => options.all ? callback(null, [address]) : callback(null, address.address, address.family),

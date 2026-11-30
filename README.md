@@ -50,7 +50,7 @@
 - **四步可控工作流**：`1. 灵感模板与画风设定 → 2. 分镜脚本与行内微调 → 3. 角色设定图与单人立绘 → 4. 批量出图、断点续跑与多元导出`，每一步均可随时回改重跑。
 - **主流国内外模型开箱即用**：
   - **文本平台预设**：火山方舟（豆包普通 API / Agent Plan / Coding Plan）、阿里百炼（通义千问普通 API / Coding Plan）、Claude 官方 API 及任意 OpenAI 兼容接口。
-  - **图像平台预设**：原生适配 **火山方舟 Seedream 5.0 Flash / Pro**（2K PNG 直出）、**阿里百炼千问图像 2.1 / 3.0** 及 OpenAI 兼容 `images/generations` & `images/edits` 接口；同厂商文本与图像可自动复用同一把普通 API Key。
+  - **图像平台预设**：原生适配 **火山方舟 Seedream 5.0 Flash / Pro**（2K PNG 直出）、**阿里百炼千问图像 2.1 / 3.0** 及 OpenAI 兼容 `images/generations` & `images/edits` 接口；文本与图像各自独立配置接口地址、模型与 API Key，互不沿用。
 - **零依赖多元导出**：内置纯 TypeScript PKZip 打包器（一键导出故事大纲 Markdown、分镜 JSON、角色总图、单人立绘与全部漫画切页）及 Canvas **Webtoon 竖版长条漫无缝拼图**。
 - **服务端转发安全防护**：内置私网/保留 IP 拦截、DNS 解析绑定（防 DNS Rebinding）、重定向拦截、流式体积硬限与上游报错 Key 自动脱敏。
 - **多语言界面与创作**：支持简体中文、English、日本語界面及对应漫画对白语言输出。

@@ -78,8 +78,8 @@
       "aliyun": "Alibaba Bailian · Qwen Image 2.1 Pro",
       "aliyun-3": "Alibaba Bailian · Qwen Image 3.0 Pro"
     },
-    "imageApiKey": "画像 API Key（同一ベンダーは空欄で共用可）",
-    "imageProviderKeyPlaceholder": "空欄で上の同一ベンダー通常 API Key を共用",
+    "imageApiKey": "画像 API Key",
+    "imageProviderKeyPlaceholder": "画像サービスの API Key を入力",
     "rememberApiKey": "API Key をこのブラウザに保存（再読み込み後も保持。共有 PC ではオフにしてください）",
     "defaultValue": "既定値：{value}（空欄で使用）",
     "resetApiSettings": "リセット",
@@ -100,9 +100,10 @@
     },
     "textProviderHint": "切り替えると推奨接続先とモデルが自動設定されます。",
     "textProviderKeyPlaceholder": "このサービスの API Key を入力",
-    "textProviderKeyHint": "Key・リージョン・モデル・プラン接続先を一致させてください（通常 API Key は同一ベンダーの画像設定でも自動共用されます）。",
+    "textProviderKeyHint": "Key・リージョン・モデル・プラン接続先を一致させてください。テキストと画像は個別に設定され、Key は共用されません。",
     "workspaceId": "Claude Workspace ID（任意）",
-    "workspaceIdHint": "ワークスペース未指定の個人・サービスアカウント Key では必須です。指定済みの Key では空欄にできます。"
+    "workspaceIdHint": "ワークスペース未指定の個人・サービスアカウント Key では必須です。指定済みの Key では空欄にできます。",
+    "imageConfigHint": "画像は個別設定です。接続先・モデル・Key は上のテキスト設定を引き継ぎません。接続先と Key が空欄の場合はサーバーの既定値（設定されていれば）を使用します。"
   },
   "EmptyCanvas": {
     "brand": "Huiman Ark",
@@ -221,7 +222,16 @@
     "expandSidebar": "サイドバーを展開",
     "alerts": {
       "generateCharactersFailed": "キャラクター設定の生成に失敗しました"
-    }
+    },
+    "editDialogTitle": "絵コンテを編集",
+    "editTitleLabel": "タイトル",
+    "editContentLabel": "絵コンテ内容",
+    "editCharCount": "{count} 文字",
+    "editContentHint": "項目名（「场景：/シーン：」「情节概述：/あらすじ：」「画面描述：/ビジュアル：」）は残してください。セリフは該当するコマの行（「第N格」/「コマN」）に書きます。",
+    "editContentRequired": "内容を空にすることはできません",
+    "editShortcutHint": "Ctrl/⌘ + Enter で保存 · Esc で閉じる",
+    "discardEditConfirm": "保存されていない変更を破棄しますか？",
+    "editDoubleClickHint": "ダブルクリックで編集"
   },
   "CharacterBoard": {
     "defaultSegmentTitle": "段落 {index}",

@@ -39,7 +39,7 @@ export async function POST(request: Request) {
           { role: 'system', content: systemPrompt },
           { role: 'user', content: prompt },
         ],
-        ...(!/^claude(?:[-.]|$)/i.test(model) && body.provider !== 'claude' ? { temperature: 0.7 } : {}),
+        // No temperature: reasoning models (o-series, GPT-5, Claude) reject non-default values.
       }),
     });
 
@@ -48,8 +48,12 @@ export async function POST(request: Request) {
       throw new GenerationHttpError((await upstreamError(upstream, apiKey)) || `上游请求失败：${upstream.status}`, status);
     }
     const data = await readAiResponse(upstream);
-    const content = data?.choices?.[0]?.message?.content;
+    const choice = data?.choices?.[0];
+    const content = choice?.message?.content;
     if (typeof content !== 'string' || !content.trim()) throw new GenerationHttpError('上游没有返回文本内容', 502);
+    if (choice?.finish_reason === 'length') {
+      throw new GenerationHttpError('AI 输出达到模型的长度上限被截断，请减少段落数或换用输出上限更高的模型后重试', 502);
+    }
     return Response.json({ content });
   } catch (error) {
     return errorResponse(error);

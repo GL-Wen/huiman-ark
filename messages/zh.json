@@ -78,8 +78,8 @@
       "aliyun": "阿里百炼 · 千问图像 2.1 Pro",
       "aliyun-3": "阿里百炼 · 千问图像 3.0 Pro"
     },
-    "imageApiKey": "图像 API Key（同厂商可留空复用）",
-    "imageProviderKeyPlaceholder": "留空则自动复用上方同厂商普通 API Key",
+    "imageApiKey": "图像 API Key",
+    "imageProviderKeyPlaceholder": "填写图像平台的 API Key",
     "rememberApiKey": "记住 API Key（保存在本机浏览器，刷新页面无需重填；请勿在公用电脑开启）",
     "defaultValue": "默认：{value}（留空使用）",
     "resetApiSettings": "清空重置",
@@ -100,9 +100,10 @@
     },
     "textProviderHint": "切换平台会同时切换对应的默认地址与推荐模型。",
     "textProviderKeyPlaceholder": "填写此平台的 API Key",
-    "textProviderKeyHint": "请确认所填 API Key、地域、模型名称与套餐入口一致（火山/百炼普通 API Key 可同时供下方图像平台复用）。",
+    "textProviderKeyHint": "请确认所填 API Key、地域、模型名称与套餐入口一致。文本与图像各自独立配置，互不复用。",
     "workspaceId": "Claude Workspace ID（可选）",
-    "workspaceIdHint": "未绑定工作空间的个人或服务账号 Key 需要填写；已绑定的 Key 可留空。"
+    "workspaceIdHint": "未绑定工作空间的个人或服务账号 Key 需要填写；已绑定的 Key 可留空。",
+    "imageConfigHint": "图像平台单独配置：接口地址、模型和 Key 均不会沿用上方文本设置。留空接口地址与 Key 时使用部署环境的默认值（若已提供）。"
   },
   "EmptyCanvas": {
     "brand": "绘漫方舟",
@@ -221,7 +222,16 @@
     "expandSidebar": "展开侧边栏",
     "alerts": {
       "generateCharactersFailed": "生成角色失败"
-    }
+    },
+    "editDialogTitle": "编辑分镜",
+    "editTitleLabel": "标题",
+    "editContentLabel": "分镜内容",
+    "editCharCount": "{count} 字",
+    "editContentHint": "保留“场景：”“情节概述：”“画面描述：”等字段名，系统才能正确识别各部分；台词写在对应的“第N格”中。",
+    "editContentRequired": "分镜内容不能为空",
+    "editShortcutHint": "Ctrl/⌘ + Enter 保存 · Esc 关闭",
+    "discardEditConfirm": "有未保存的修改，确定放弃吗？",
+    "editDoubleClickHint": "双击编辑"
   },
   "CharacterBoard": {
     "defaultSegmentTitle": "段落 {index}",

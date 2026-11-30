@@ -22,6 +22,7 @@ import {
 export const Header: React.FC = () => {
   const {
     apiKey, setApiKey, apiBaseUrl, setApiBaseUrl, textModel, setTextModel, imageModel, setImageModel,
+    imageApiKey, setImageApiKey, imageApiBaseUrl, setImageApiBaseUrl,
     defaultApiBaseUrl, defaultTextModel, defaultImageModel, hasDefaultApiKey, setAiDefaults,
     resetApiOverrides, isApiSettingsOpen, openApiSettings, closeApiSettings,
     textProvider, textProviderConfigs, setTextApiSettings,
@@ -33,6 +34,8 @@ export const Header: React.FC = () => {
   const [draftBaseUrl, setDraftBaseUrl] = useState('');
   const [draftTextModel, setDraftTextModel] = useState('');
   const [draftImageModel, setDraftImageModel] = useState('');
+  const [draftImageKey, setDraftImageKey] = useState('');
+  const [draftImageBaseUrl, setDraftImageBaseUrl] = useState('');
   const [draftTextProvider, setDraftTextProvider] = useState<TextProvider>('default');
   const [draftProviderConfigs, setDraftProviderConfigs] = useState(createTextProviderConfigs);
   const [draftImageProvider, setDraftImageProvider] = useState<ImageProvider>('default');
@@ -53,7 +56,7 @@ export const Header: React.FC = () => {
     ? { baseUrl: defaultApiBaseUrl, model: defaultTextModel }
     : TEXT_PROVIDER_PRESETS[draftTextProvider];
   const draftImgConfig: ImageProviderConfig = draftImageProvider === 'default'
-    ? { baseUrl: draftBaseUrl, model: draftImageModel, apiKey: draftKey }
+    ? { baseUrl: draftImageBaseUrl, model: draftImageModel, apiKey: draftImageKey }
     : draftImageProviderConfigs[draftImageProvider];
   const draftImgDefaults = draftImageProvider === 'default'
     ? { baseUrl: defaultApiBaseUrl, model: defaultImageModel }
@@ -89,13 +92,16 @@ export const Header: React.FC = () => {
     setDraftBaseUrl(apiBaseUrl);
     setDraftTextModel(textModel);
     setDraftImageModel(imageModel);
+    setDraftImageKey(imageApiKey);
+    setDraftImageBaseUrl(imageApiBaseUrl);
     setDraftTextProvider(textProvider);
     setDraftProviderConfigs(textProviderConfigs);
     setDraftImageProvider(imageProvider);
     setDraftImageProviderConfigs(imageProviderConfigs);
-    setDraftRememberKey(rememberApiKey || (!hasDefaultApiKey && !apiKey && Object.values(textProviderConfigs).every((c) => !c.apiKey) && Object.values(imageProviderConfigs).every((c) => !c.apiKey)));
+    // Saving keys in localStorage is opt-in only (SECURITY.md).
+    setDraftRememberKey(rememberApiKey);
     setIsHelpOpen(false);
-  }, [apiKey, apiBaseUrl, textModel, imageModel, textProvider, textProviderConfigs, imageProvider, imageProviderConfigs, rememberApiKey, hasDefaultApiKey, isApiSettingsOpen]);
+  }, [apiKey, apiBaseUrl, textModel, imageModel, imageApiKey, imageApiBaseUrl, textProvider, textProviderConfigs, imageProvider, imageProviderConfigs, rememberApiKey, isApiSettingsOpen]);
 
   React.useEffect(() => {
     const dialog = dialogRef.current;
@@ -154,9 +160,12 @@ export const Header: React.FC = () => {
     setApiBaseUrl(draftBaseUrl.trim());
     setTextModel(draftTextModel.trim());
     setImageModel(draftImageModel.trim());
+    setImageApiKey(draftImageKey.trim());
+    setImageApiBaseUrl(draftImageBaseUrl.trim());
     setTextApiSettings(draftTextProvider, draftProviderConfigs);
     setImageApiSettings(draftImageProvider, draftImageProviderConfigs);
     setDraftKey('');
+    setDraftImageKey('');
     closeApiSettings();
   };
 
@@ -172,9 +181,9 @@ export const Header: React.FC = () => {
 
   const updateDraftImgConfig = (field: keyof ImageProviderConfig, value: string) => {
     if (draftImageProvider === 'default') {
-      if (field === 'baseUrl') setDraftBaseUrl(value);
+      if (field === 'baseUrl') setDraftImageBaseUrl(value);
       if (field === 'model') setDraftImageModel(value);
-      if (field === 'apiKey') setDraftKey(value);
+      if (field === 'apiKey') setDraftImageKey(value);
     } else {
       setDraftImageProviderConfigs((configs) => ({ ...configs, [draftImageProvider]: { ...configs[draftImageProvider], [field]: value } }));
     }
@@ -338,21 +347,20 @@ export const Header: React.FC = () => {
                         ]}
                       />
                     </div>
-                    {draftImageProvider !== 'default' && (
-                      <div>
-                        <label htmlFor="image-base-url" className="mb-1 block text-xs font-medium text-gray-600">{t('apiBaseUrl')}</label>
-                        <input
-                          id="image-base-url"
-                          type="url"
-                          value={draftImgConfig.baseUrl}
-                          onChange={(event) => updateDraftImgConfig('baseUrl', event.target.value)}
-                          placeholder={draftImgDefaults.baseUrl}
-                          autoComplete="off"
-                          spellCheck={false}
-                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400"
-                        />
-                      </div>
-                    )}
+                    <p className="text-xs leading-5 text-gray-500">{t('imageConfigHint')}</p>
+                    <div>
+                      <label htmlFor="image-base-url" className="mb-1 block text-xs font-medium text-gray-600">{t('apiBaseUrl')}</label>
+                      <input
+                        id="image-base-url"
+                        type="url"
+                        value={draftImgConfig.baseUrl}
+                        onChange={(event) => updateDraftImgConfig('baseUrl', event.target.value)}
+                        placeholder={draftImgDefaults.baseUrl}
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                      />
+                    </div>
                     <div>
                       <label htmlFor="image-model" className="mb-1 block text-xs font-medium text-gray-600">{t('imageModel')}</label>
                       <input
@@ -365,21 +373,19 @@ export const Header: React.FC = () => {
                         className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400"
                       />
                     </div>
-                    {draftImageProvider !== 'default' && (
-                      <div>
-                        <label htmlFor="image-api-key" className="mb-1 block text-xs font-medium text-gray-600">{t('imageApiKey')}</label>
-                        <input
-                          id="image-api-key"
-                          type="password"
-                          value={draftImgConfig.apiKey}
-                          onChange={(event) => updateDraftImgConfig('apiKey', event.target.value)}
-                          placeholder={t('imageProviderKeyPlaceholder')}
-                          autoComplete="off"
-                          spellCheck={false}
-                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400"
-                        />
-                      </div>
-                    )}
+                    <div>
+                      <label htmlFor="image-api-key" className="mb-1 block text-xs font-medium text-gray-600">{t('imageApiKey')}</label>
+                      <input
+                        id="image-api-key"
+                        type="password"
+                        value={draftImgConfig.apiKey}
+                        onChange={(event) => updateDraftImgConfig('apiKey', event.target.value)}
+                        placeholder={t(draftImageProvider === 'default' ? 'apiKeyPlaceholder' : 'imageProviderKeyPlaceholder')}
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                      />
+                    </div>
                   </div>
 
                   <label className="flex items-start gap-2.5 cursor-pointer select-none rounded-lg border border-gray-200 px-3 py-2.5 hover:bg-gray-50">
@@ -405,7 +411,7 @@ export const Header: React.FC = () => {
                   </p>
                   <p className="rounded-lg bg-indigo-50 p-3 text-xs leading-5 text-indigo-800">{t('apiKeyPrivacy')}</p>
                   <div className="flex gap-3">
-                    {(textProvider !== 'default' || imageProvider !== 'default' || rememberApiKey || apiKey || apiBaseUrl || textModel || imageModel || Object.values(textProviderConfigs).some((config) => config.apiKey) || Object.values(imageProviderConfigs).some((config) => config.apiKey)) && (
+                    {(textProvider !== 'default' || imageProvider !== 'default' || rememberApiKey || apiKey || apiBaseUrl || textModel || imageModel || imageApiKey || imageApiBaseUrl || Object.values(textProviderConfigs).some((config) => config.apiKey) || Object.values(imageProviderConfigs).some((config) => config.apiKey)) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -414,6 +420,8 @@ export const Header: React.FC = () => {
                           setDraftBaseUrl('');
                           setDraftTextModel('');
                           setDraftImageModel('');
+                          setDraftImageKey('');
+                          setDraftImageBaseUrl('');
                           setDraftRememberKey(false);
                           closeApiSettings();
                         }}
